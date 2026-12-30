@@ -1,0 +1,54 @@
+name: Build Day Hard APK
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the launcher and your libs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth 1 -b android-fixes https://github.com/nillerusr/srceng-android launcher
+          gh release download v1 -p dayhard-libs.zip
+          unzip -q dayhard-libs.zip -d libs-raw
+          mkdir -p out/lib/armeabi-v7a
+          find libs-raw -path '*armeabi-v7a/*.so' -exec cp {} out/lib/armeabi-v7a/ \;
+          test -f out/lib/armeabi-v7a/libengine.so
+
+      - name: Shrink the libs
+        run: |
+          NDK=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64
+          $NDK/bin/llvm-strip --strip-unneeded out/lib/armeabi-v7a/*.so
+          if $NDK/bin/llvm-readelf -d out/lib/armeabi-v7a/*.so | grep -q 'libc++_shared'; then
+            cp -n $NDK/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so out/lib/armeabi-v7a/
+          fi
+          du -sh out/lib
+
+      - name: Build and sign the APK
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          JAR=$ANDROID_HOME/platforms/android-34/android.jar
+          cd launcher
+          sed -i 's/android:label="[^"]*"/android:label="Day Hard"/g; s/targetSdkVersion="[0-9]*"/targetSdkVersion="28"/; s/extractNativeLibs="false"/extractNativeLibs="true"/' AndroidManifest.xml
+          mkdir -p gen classes assets
+          $BT/aapt package -f -m -J gen -M AndroidManifest.xml -S res -A assets -I $JAR \
+            --rename-manifest-package com.dayhard.game --min-sdk-version 16 --target-sdk-version 28 \
+            -F ../out/unsigned.apk
+          javac -encoding utf-8 -source 8 -target 8 -classpath $JAR -d classes $(find src gen -name '*.java')
+          $BT/d8 --min-api 16 --lib $JAR --output ../out $(find classes -name '*.class')
+          cd ../out
+          zip -qr unsigned.apk classes.dex lib
+          $BT/zipalign -f 4 unsigned.apk aligned.apk
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug"
+          $BT/apksigner sign --ks debug.keystore --ks-pass pass:android --out ../day-hard.apk aligned.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: day-hard-apk
+          path: day-hard.apk
+          
