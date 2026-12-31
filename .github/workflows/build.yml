@@ -80,6 +80,17 @@ jobs:
       - name: Add the graphics library (gl4es)
         run: |
           git clone --depth 1 https://github.com/ptitSeb/gl4es
+          python3 - <<'PY'
+          import glob
+          old = '"GL_EXT_abgr '
+          hits = [f for f in glob.glob('gl4es/src/**/*.c', recursive=True) if old in open(f, errors='ignore').read()]
+          if not hits:
+              raise SystemExit('Could not find the extension list in gl4es')
+          for f in hits:
+              s = open(f, errors='surrogateescape').read()
+              open(f, 'w', errors='surrogateescape').write(s.replace(old, '"GL_EXT_texture_sRGB_decode GL_EXT_abgr '))
+              print('patched', f)
+          PY
           cmake -S gl4es -B gl4es/build -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release -DANDROID=ON -DNOX11=ON -DNO_GBM=ON -DDEFAULT_ES=2 -DNO_INIT_CONSTRUCTOR=ON
           cmake --build gl4es/build -j4
           cp "$(find gl4es -type f -name 'libGL.so*' | head -1)" out/lib/armeabi-v7a/libgl4es.so
