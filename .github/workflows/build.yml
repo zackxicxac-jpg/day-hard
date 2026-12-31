@@ -29,6 +29,64 @@ jobs:
           fi
           du -sh out/lib
 
+      - name: Simple launcher screen
+        run: |
+          cd launcher
+          python3 - <<'PY'
+          import re, glob
+          hidden = []
+          def hide(m):
+              tag = m.group(0)
+              keys = ' '.join(re.findall(r'android:(?:id|text|hint|onClick)="([^"]*)"', tag))
+              if re.search(r'env|path|resource|dir|LIBGL|/sdcard', keys, re.I):
+                  hidden.append(tag)
+                  tag = re.sub(r'\s+android:visibility="[^"]*"', '', tag)
+                  end = '/>' if tag.endswith('/>') else '>'
+                  return tag[:-len(end)] + ' android:visibility="gone"' + end
+              return tag
+          files = glob.glob('res/layout*/activity_launcher.xml')
+          for f in files:
+              t = open(f, encoding='utf-8').read()
+              before = len(hidden)
+              new = re.sub(r'<(?:TextView|EditText|Button)\b(?:"[^"]*"|[^">])*>', hide, t)
+              if len(hidden) - before < 3:
+                  print(t)
+                  raise SystemExit('Could not find the boxes to hide in ' + f)
+              open(f, 'w', encoding='utf-8').write(new.replace('/srceng/', '/screng/'))
+          for v in glob.glob('res/values*/*.xml'):
+              s = open(v, encoding='utf-8').read()
+              if 'Source Engine' in s:
+                  open(v, 'w', encoding='utf-8').write(s.replace('Source Engine', 'Day Hard'))
+          for j in glob.glob('src/**/*.java', recursive=True):
+              s = open(j, encoding='utf-8').read()
+              s2 = re.sub(r'/srceng(?=[/"])', '/screng', s).replace('"-console"', '"-game DayHard -console"')
+              if s2 != s:
+                  open(j, 'w', encoding='utf-8').write(s2)
+          found = False
+          for v in glob.glob('res/values*/*.xml'):
+              s = open(v, encoding='utf-8').read()
+              if 'Thanks to nillerusr' in s:
+                  ver = '>ver<' if '<![CDATA[' in s else '&gt;ver&lt;'
+                  text = r'creator: Carlo Piscicelli\nspecial thanks: DayHard Team\n\nlauncher nillerusr source engine android ' + ver + r'\n\n'
+                  open(v, 'w', encoding='utf-8').write(s.replace('Thanks to nillerusr', text + 'Thanks to nillerusr', 1))
+                  found = True
+          if not found:
+              raise SystemExit('Could not find the About text')
+          PY
+          echo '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' | base64 -d > icon.png
+          for f in res/drawable*/ic_launcher.png; do cp icon.png "$f"; done
+          rm icon.png
+
+      - name: Add the graphics library (gl4es)
+        run: |
+          git clone --depth 1 https://github.com/ptitSeb/gl4es
+          cmake -S gl4es -B gl4es/build -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release -DANDROID=ON -DNOX11=ON -DNO_GBM=ON -DDEFAULT_ES=2 -DNO_INIT_CONSTRUCTOR=ON
+          cmake --build gl4es/build -j4
+          cp "$(find gl4es -type f -name 'libGL.so*' | head -1)" out/lib/armeabi-v7a/libgl4es.so
+          NM=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm
+          $NM -D out/lib/armeabi-v7a/libgl4es.so | grep -w initialize_gl4es
+          $NM -D out/lib/armeabi-v7a/libgl4es.so | grep -w gl4es_GetProcAddress
+
       - name: Build and sign the APK
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
